@@ -135,6 +135,13 @@ function onListKey(e: KeyboardEvent) {
       class="menu"
       :class="[`from-${placement}`, { 'is-open': open, 'has-search': withSearch }]"
     >
+      <!-- Phones only, where the list fills the screen: what it's for, and a way out -->
+      <div class="sheet-head">
+        <strong>{{ ariaLabel ?? placeholder ?? 'Choose one' }}</strong>
+        <button type="button" class="sheet-close" aria-label="Close" @click="close()">
+          <AppIcon name="x" />
+        </button>
+      </div>
       <input
         v-if="withSearch"
         ref="filterInput"
@@ -345,8 +352,77 @@ li.active {
   from { opacity: 0; translate: 0 4px; scale: 0.98; }
 }
 
+.sheet-head { display: none; }
+
+/* Phones: the list fills the screen, with big rows; inline position and size from the popover are overridden */
+@media (max-width: 560px) {
+  .menu:popover-open {
+    display: flex;
+    flex-direction: column;
+    inset: 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none;
+    height: 100dvh;
+    max-height: none !important;
+    padding: 0 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .menu.is-open,
+  .menu.from-above.is-open { animation: sheet-in 0.24s cubic-bezier(0.2, 0, 0, 1); }
+
+  .sheet-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: max(0.5rem, env(safe-area-inset-top)) 0 0.5rem 0.25rem;
+    font-size: var(--text-lg, 1.1rem);
+  }
+
+  .sheet-close {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    font-size: 1.25rem;
+    color: var(--ink-2);
+    background: var(--surface-2);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .filter { min-height: 3rem; margin-bottom: 0.5rem; }
+
+  .options {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  li {
+    min-height: 3rem;
+    padding: 0.65rem 0.75rem;
+    font-size: var(--text-md, 1rem);
+    white-space: normal;
+  }
+}
+
+@keyframes sheet-in {
+  from { translate: 0 6%; opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .menu.is-open { animation: none; }
+  .menu.is-open,
+  .menu.from-above.is-open { animation: none; }
   .chevron { transition: none; }
 }
 </style>

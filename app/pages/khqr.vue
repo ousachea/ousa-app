@@ -55,10 +55,11 @@ function typeIn(text: string) {
     return
   }
   typing.value = true
-  const step = Math.max(1, Math.ceil(text.length / 45)) // about 0.75 s whatever the length
+  // By the clock, not by frames: 250 ms whatever the length, even on a slow phone that drops frames
+  const start = performance.now()
   let n = 0
   const tick = () => {
-    n = Math.min(text.length, n + step)
+    n = Math.min(text.length, Math.ceil(text.length * (performance.now() - start) / 250) || 1)
     payload.value = text.slice(0, n)
     nextTick(() => payloadEl.value && (payloadEl.value.scrollTop = payloadEl.value.scrollHeight))
     if (n < text.length) {
