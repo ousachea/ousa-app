@@ -34,6 +34,8 @@ const chars = computed(() => String(props.value).split(''))
 
 .digit {
   display: inline-block;
+  /* A space alone in its own inline-block collapses to nothing ("Expired3daysago"); keep it */
+  white-space: pre;
 }
 
 .roll-enter-active,

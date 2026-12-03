@@ -162,6 +162,7 @@ export const APP_RELEASES: Release[] = [
 
 export const CHANGELOG: Record<string, Release[]> = {
   '/qr': [
+    { version: '1.3.0', date: '2026-12-03', changes: ['A Read KHQR tab: scan or paste a Cambodian payment QR to see who it pays, the amount, when it expires and every field inside, and check its checksum.', 'Fix a wrong checksum in one click, and see the code drawn as a QR as you edit it.', 'Change the name, amount, currency, bank, business category and times, or renew an expired code for a day, week, month or year.', 'Download the QR with every field and what it means as one image, and look up any Cambodian bank’s Bakong ID.'] },
     { version: '1.2.0', date: '2026-10-07', changes: [WIDE, 'The preview stays in view while you change the style.'] },
     { version: '1.1.0', date: '2026-10-05', changes: ['Dark mode.', 'Its own design, with colours, shapes and a logo or frame for your code.'] },
     { version: '1.0.0', date: '2026-10-05', changes: ['Turn a link or text into a QR code you can download.', 'Sound effects and smooth page transitions.'] }

@@ -3,7 +3,7 @@
 // scripts/og-images.cjs. Not meant for people: it's left out of search and the sitemap.
 const route = useRoute()
 const slug = computed(() => String(route.params.slug))
-const tool = computed(() => [...TOOLS, SETTINGS].find(t => ogSlug(t.to) === slug.value))
+const tool = computed(() => [...TOOLS, ...TAB_PAGES, SETTINGS].find(t => ogSlug(t.to) === slug.value))
 
 useHead({ title: () => tool.value?.name ?? 'Ousa’s Apps', titleTemplate: '%s' })
 useSeoMeta({ robots: 'noindex, nofollow' })

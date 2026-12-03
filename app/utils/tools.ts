@@ -42,7 +42,8 @@ export const TOOLS: Tool[] = [
     color: 'var(--blue)',
     icon: 'qr',
     seoTitle: 'Free QR code generator with logo',
-    description: 'Make a QR code for any link or text, add your logo, colours and a frame, check it scans, then download it as PNG or SVG. Free, no sign-up.'
+    description: 'Make a QR code for any link or text, add your logo, colours and a frame, check it scans, then download it as PNG or SVG. Free, no sign-up.',
+    tabs: [{ to: '/qr', label: 'Make' }, { to: '/khqr', label: 'Read KHQR' }]
   },
   {
     to: '/phone',
@@ -366,8 +367,25 @@ export const RENEWALS: Tool = {
   app: '/countdown'
 }
 
+// The second tab of QR: read a Cambodian KHQR payment code, check its checksum and fix it
+const KHQR_TAB: Tool = {
+  to: '/khqr',
+  name: 'Read KHQR',
+  summary: 'Read a KHQR payment code, see who it pays and check its checksum.',
+  color: 'var(--blue)',
+  icon: 'qr',
+  seoTitle: 'KHQR scanner and decoder: check a Bakong QR code',
+  description: 'Free KHQR scanner for Cambodia: scan or paste a Bakong payment QR to see who it pays, the amount, expiry and every field, and check or fix its CRC.',
+  readOnly: true,
+  app: '/qr'
+}
+
 /** Tabs that are pages of their own, inside an app in TOOLS */
-export const TAB_PAGES: Tool[] = [RENEWALS]
+// One per line: Nuxt's export scanner (mlly) misreads `= [A, B]` on one line and drops the next export
+export const TAB_PAGES: Tool[] = [
+  RENEWALS,
+  KHQR_TAB
+]
 
 export const toolFor = (path: string) => [...TOOLS, ...TAB_PAGES, SETTINGS].find(t => t.to === path)
 
