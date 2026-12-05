@@ -330,8 +330,8 @@ async function jsqrAt(source: CanvasImageSource, w: number, h: number, max: numb
 async function decodeCanvas(source: CanvasImageSource, w: number, h: number, thorough = true) {
   // The built-in reader misses some codes jsQR reads (and fails on some phones), so an empty answer falls through
   if (detector) {
-    const found = await detector.detect(source).catch(() => undefined)
-    if (found?.length) return found[0].rawValue
+    const found = (await detector.detect(source).catch(() => undefined))?.[0]
+    if (found) return found.rawValue
   }
   // jsQR time grows with pixels: 800px is about 3x faster than 1200px and reads most codes.
   // A small code in a big photo needs the 1200px pass, but not on every camera frame.
