@@ -17,7 +17,7 @@ export interface TlvRead {
 }
 
 // Tags whose value is itself TLV: merchant account templates, additional data, language, Bakong's timestamp
-const isTemplate = (tag: string) => {
+export const isTemplate = (tag: string) => {
   const n = Number(tag)
   return (n >= 26 && n <= 51) || n === 62 || n === 64 || n >= 80
 }
