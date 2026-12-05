@@ -4,7 +4,9 @@ const netlifyPreview = ['deploy-preview', 'branch-deploy'].includes(process.env.
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
-  devtools: { enabled: true },
+  // DevTools can't reach this Mac from a phone (it calls localhost) and times out on every page there, so
+  // dev:lan runs without it; dev:tools brings it back (DEVTOOLS=0 turns it off)
+  devtools: { enabled: process.env.DEVTOOLS !== '0' },
   hooks: {
     // Nuxt's default ignore of a root /vendor folder reaches Nitro as a path up to the filesystem root
     // (../../../vendor), and the file scan then skips everything: no sitemap, robots.txt or /api routes
