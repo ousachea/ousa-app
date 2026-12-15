@@ -1,5 +1,5 @@
 import { formatMoney, type Currency } from './exchange'
-import { CYCLES, STATUS, daysUntil, nextRenewal, occurrenceBefore, statusOf, type Cycle } from './renewals'
+import { CYCLES, STATUS, cycleText, daysUntil, nextRenewal, occurrenceBefore, statusOf, type Cycle } from './renewals'
 import { isoDaysAhead } from './demoDates'
 import type { RenewalCategory } from './services'
 
@@ -27,6 +27,15 @@ export interface Renewal {
   category?: RenewalCategory | '' // optional; suggested from the name (CHECKLIST.md #30)
   icon?: string // '' automatic from the name; 'letter', 'svc:<service>' or an image link chosen by hand (#54)
   favorite?: boolean // starred: shown on the home page (#66)
+  every?: number // days between charges, for the 'custom' cycle
+  // Budget's recurring bills are this same list (useBudget); these are what Budget adds to a renewal
+  categoryId?: string // a Budget category and subcategory, for the expense a payment logs
+  subcategoryId?: string
+  method?: string // Budget payment method
+  active?: boolean // false: paused in Budget
+  skipped?: string[] // due dates skipped in Budget, so they aren't overdue
+  note?: string
+  billsFrom?: string // yyyy-mm-dd: due dates before this are never counted overdue in Budget
 }
 
 /** A public holiday, as /api/holidays sends it */
@@ -65,11 +74,11 @@ function shiftYears(iso: string, years: number) {
 
 // ---------- Repeating dates: the same cycles Renewals bills in ----------
 
-/** How a date can repeat, "Doesn't repeat" first */
-export const REPEATS = [...CYCLES.filter(c => c.value === 'once'), ...CYCLES.filter(c => c.value !== 'once')]
+/** How a date can repeat, "Doesn't repeat" first (the daily and every-few-days cycles are for bills) */
+export const REPEATS = [...CYCLES.filter(c => c.value === 'once'), ...CYCLES.filter(c => !['once', 'daily', 'custom'].includes(c.value))]
   .map(c => ({ value: c.value, label: c.label }))
 
-export const repeatLabel = (repeat?: Cycle) => (!repeat || repeat === 'once' ? '' : CYCLES.find(c => c.value === repeat)!.label.toLowerCase())
+export const repeatLabel = (repeat?: Cycle, every?: number) => (!repeat || repeat === 'once' ? '' : cycleText(repeat, every).toLowerCase())
 
 const momentOf = (date: string, time: string) => new Date(`${date}T${time || '00:00'}`).getTime()
 const dayAfter = (now: number) => {
@@ -120,11 +129,11 @@ export function upcomingMarks(
   now = new Date()
 ): UpcomingMark[] {
   const marks: UpcomingMark[] = []
-  const series = (anchor: string, cycle: Cycle, add: (day: number) => void) => {
+  const series = (anchor: string, cycle: Cycle, add: (day: number) => void, every = 1) => {
     let from = now
-    for (let guard = 0; guard < 10; guard++) {
+    for (let guard = 0; guard < UPCOMING_DAYS + 1; guard++) {
       if (cycle === 'once' && guard > 0) break
-      const next = nextRenewal(anchor, cycle, from)
+      const next = nextRenewal(anchor, cycle, from, every)
       const day = daysUntil(next, now)
       if (day > UPCOMING_DAYS || day < 0) break
       add(day)
@@ -133,7 +142,7 @@ export function upcomingMarks(
     }
   }
   for (const r of renewals) {
-    series(r.nextDate, r.cycle, day => marks.push({ id: `r-${r.id}-${day}`, name: r.name, detail: formatMoney(r.price, r.currency), day, kind: 'renewal' }))
+    series(r.nextDate, r.cycle, day => marks.push({ id: `r-${r.id}-${day}`, name: r.name, detail: formatMoney(r.price, r.currency), day, kind: 'renewal' }), r.every)
   }
   for (const e of dates) {
     series(e.date, e.repeat ?? 'once', day => marks.push({ id: `d-${e.id}-${day}`, name: e.title, day, kind: 'date' }))
@@ -162,8 +171,8 @@ export function dueItems(
   const out: DueItem[] = []
   const soon = (days: number): days is 0 | 1 => days === 0 || days === 1
   for (const r of renewals) {
-    const days = daysUntil(nextRenewal(r.nextDate, r.cycle, now), now)
-    if (soon(days)) out.push({ name: r.name, verb: r.cycle === 'once' ? 'ends' : 'renews', days, detail: `${formatMoney(r.price, r.currency)} ${repeatLabel(r.cycle)}`.trim() })
+    const days = daysUntil(nextRenewal(r.nextDate, r.cycle, now, r.every), now)
+    if (soon(days)) out.push({ name: r.name, verb: r.cycle === 'once' ? 'ends' : 'renews', days, detail: `${formatMoney(r.price, r.currency)} ${repeatLabel(r.cycle, r.every)}`.trim() })
   }
   for (const e of dates) {
     const o = occurrence(e, now.getTime())

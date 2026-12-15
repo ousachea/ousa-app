@@ -229,9 +229,10 @@ export function useCollection<T extends StoredItem>(
       record('added', labelOf(created))
       return created
     },
-    // For imports: one cache write and one Firestore batch however many records there are
-    addMany(list: Omit<T, 'id'>[]) {
-      const records = list.map(item => ({ ...item, id: crypto.randomUUID() }) as T)
+    // For imports: one cache write and one Firestore batch however many records there are.
+    // keepIds: records that bring an id (from a file that has stable ids) keep it
+    addMany(list: Omit<T, 'id'>[], opts: { keepIds?: boolean } = {}) {
+      const records = list.map(item => ({ ...item, id: (opts.keepIds && (item as { id?: string }).id) || crypto.randomUUID() }) as T)
       items.value = [...items.value, ...records]
       cache()
       changed(records.map(r => ({ id: r.id, op: 'add' })))

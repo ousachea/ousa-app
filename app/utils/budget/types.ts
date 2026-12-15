@@ -1,8 +1,9 @@
 // Budget planner records. Each list is its own synced collection (see composables/useBudget.ts), all
 // named budget-*. Amounts keep the currency they were entered in; totals convert explicitly.
 import type { Currency } from '~/utils/exchange'
+import type { Cycle } from '~/utils/renewals'
 
-export type { Currency }
+export type { Currency, Cycle }
 
 /** When a record was created and last changed on a device (ISO time). The server keeps its own clock too. */
 export interface Stamped {
@@ -65,8 +66,6 @@ export interface BudgetLimit extends Stamped {
   currency: Currency
 }
 
-export type Cycle = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom'
-
 export interface BudgetRecurring extends Stamped {
   name: string
   amount: number
@@ -83,6 +82,8 @@ export interface BudgetRecurring extends Stamped {
   /** Due dates skipped on purpose, so they aren't overdue */
   skipped: string[]
   note: string
+  /** Due dates before this are never overdue (a renewal added in Renewals counts from the day it was added) */
+  billsFrom?: string
 }
 
 export interface BudgetGoal extends Stamped {
@@ -128,6 +129,8 @@ export interface BudgetSettings extends Stamped {
   widgets: Record<Widget, boolean>
   /** Which version of the built-in categories this account has been given (see defaults.ts) */
   defaultsVersion: number
+  /** Bills from Budget's old recurring list have been copied into Renewals (see useBudget) */
+  billsMoved?: boolean
 }
 
 export type Draft<T extends Stamped> = Omit<T, 'id' | 'createdAt' | 'updatedAt'>

@@ -1,7 +1,7 @@
 import { pathText, type Folder } from './folders'
 import { typeOf } from './devices'
 import { autoTitle } from './notes'
-import { nextRenewal, type Cycle } from './renewals'
+import { cycleText, nextRenewal, type Cycle } from './renewals'
 // Universal search (CHECKLIST.md #06): one place that knows how to find records in every app.
 // Each source reads an app's saved list from this device (the same copy useCollection keeps), so
 // search works offline and never sends anything anywhere. Add a source here when a new app stores data.
@@ -74,7 +74,7 @@ export const SEARCH_SOURCES: Source[] = [
     app: '/renewals',
     group: 'Renewals',
     title: r => r.name,
-    subtitle: r => `${money(r.price, r.currency)} · ${CYCLES.find(c => c.value === r.cycle)?.label.toLowerCase() ?? r.cycle}`,
+    subtitle: r => `${money(r.price, r.currency)} · ${cycleText(r.cycle as Cycle, Number(r.every) || 1).toLowerCase()}`,
     text: r => [r.category]
   },
   {

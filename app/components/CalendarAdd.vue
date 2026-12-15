@@ -2,9 +2,11 @@
 // "Add to calendar" for a countdown: open it in Google Calendar, or download an .ics file that
 // Apple Calendar, Outlook and most phones open directly. A date with no time becomes an all-day event;
 // with a time it's a one-hour event at that time, in whatever time zone the calendar is set to.
-// `repeat` makes it a repeating event (subscriptions that renew every week, month, 3 months or year).
-type Repeat = 'weekly' | 'monthly' | 'quarterly' | 'halfyearly' | 'yearly' | 'once'
-const props = defineProps<{ title: string, date: string, time?: string, details?: string, label?: string, repeat?: Repeat }>()
+// `repeat` makes it a repeating event (subscriptions that renew every day, week, month, 3 months or year,
+// or every `every` days).
+import type { Cycle } from '~/utils/renewals'
+
+const props = defineProps<{ title: string, date: string, time?: string, details?: string, label?: string, repeat?: Cycle, every?: number }>()
 
 const trigger = ref<HTMLButtonElement>()
 const menu = ref<HTMLDivElement>()
@@ -32,6 +34,8 @@ const rrule = computed(() => {
   const [, m, d] = props.date.split('-').map(Number) as [number, number, number]
   if (props.repeat === 'once') return ''
   if (props.repeat === 'weekly') return 'RRULE:FREQ=WEEKLY'
+  if (props.repeat === 'daily') return 'RRULE:FREQ=DAILY'
+  if (props.repeat === 'custom') return `RRULE:FREQ=DAILY;INTERVAL=${Math.max(1, props.every ?? 1)}`
   if (props.repeat === 'yearly') {
     return m === 2 && d === 29 ? 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1' : 'RRULE:FREQ=YEARLY'
   }

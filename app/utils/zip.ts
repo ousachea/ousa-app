@@ -1,6 +1,6 @@
 // A small .zip reader and writer for Notes' Markdown export and import: one .md file per note, in
-// folders, the way Obsidian, Bear and other notes apps hand them over. Writing stores files as they are
-// (Markdown is small, so there's no compressing); reading also takes compressed ("deflated") files,
+// folders, the way Obsidian, Bear and other notes apps hand them over, and for Budget's Excel files.
+// makeZip stores files as they are (Markdown is small); makeZipDeflated compresses them; reading also takes compressed ("deflated") files,
 // unpacked with the browser's own DecompressionStream. Everything stays in the browser.
 
 const CRC_TABLE = (() => {
@@ -36,25 +36,45 @@ export interface ZipEntry {
 /** Files into a .zip, ready to download */
 export function makeZip(entries: ZipEntry[]): Blob {
   const enc = new TextEncoder()
+  return build(entries.map((e) => {
+    const data = enc.encode(e.content)
+    return { e, size: data.length, data, crc: crc32(data), method: 0 }
+  }))
+}
+
+async function deflate(data: Uint8Array) {
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+/** The same, compressed: for big text like a spreadsheet's XML, which shrinks about tenfold */
+export async function makeZipDeflated(entries: ZipEntry[]): Promise<Blob> {
+  const enc = new TextEncoder()
+  return build(await Promise.all(entries.map(async (e) => {
+    const raw = enc.encode(e.content)
+    return { e, size: raw.length, data: await deflate(raw), crc: crc32(raw), method: 8 }
+  })))
+}
+
+function build(files: { e: ZipEntry, size: number, data: Uint8Array, crc: number, method: number }[]): Blob {
+  const enc = new TextEncoder()
   const parts: Uint8Array[] = []
   const central: Uint8Array[] = []
   let offset = 0
-  for (const e of entries) {
+  for (const { e, size, data, crc, method } of files) {
     const name = enc.encode(e.path)
-    const data = enc.encode(e.content)
-    const crc = crc32(data)
     const { time, date } = dosTime(e.modified ?? new Date())
     // Bit 11: the names are UTF-8, so Khmer and emoji file names survive
     const local = new DataView(new ArrayBuffer(30))
     local.setUint32(0, 0x04034B50, true)
     local.setUint16(4, 20, true)
     local.setUint16(6, 0x0800, true)
-    local.setUint16(8, 0, true)
+    local.setUint16(8, method, true)
     local.setUint16(10, time, true)
     local.setUint16(12, date, true)
     local.setUint32(14, crc, true)
     local.setUint32(18, data.length, true)
-    local.setUint32(22, data.length, true)
+    local.setUint32(22, size, true)
     local.setUint16(26, name.length, true)
     parts.push(new Uint8Array(local.buffer), name, data)
 
@@ -63,12 +83,12 @@ export function makeZip(entries: ZipEntry[]): Blob {
     dir.setUint16(4, 20, true)
     dir.setUint16(6, 20, true)
     dir.setUint16(8, 0x0800, true)
-    dir.setUint16(10, 0, true)
+    dir.setUint16(10, method, true)
     dir.setUint16(12, time, true)
     dir.setUint16(14, date, true)
     dir.setUint32(16, crc, true)
     dir.setUint32(20, data.length, true)
-    dir.setUint32(24, data.length, true)
+    dir.setUint32(24, size, true)
     dir.setUint16(28, name.length, true)
     dir.setUint32(42, offset, true)
     central.push(new Uint8Array(dir.buffer), name)
@@ -77,8 +97,8 @@ export function makeZip(entries: ZipEntry[]): Blob {
   const size = central.reduce((n, p) => n + p.length, 0)
   const end = new DataView(new ArrayBuffer(22))
   end.setUint32(0, 0x06054B50, true)
-  end.setUint16(8, entries.length, true)
-  end.setUint16(10, entries.length, true)
+  end.setUint16(8, files.length, true)
+  end.setUint16(10, files.length, true)
   end.setUint32(12, size, true)
   end.setUint32(16, offset, true)
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)] as BlobPart[], { type: 'application/zip' })

@@ -3,8 +3,10 @@ import { toast } from 'vue-sonner'
 import type { BudgetTransaction, Draft } from '~/utils/budget/types'
 import { IMPORT_FIELDS, checkImport, guessMapping, type ImportField } from '~/utils/budget/csv'
 import { formatDay } from '~/utils/budget/dates'
+import { xlsxRows } from '~/utils/budget/xlsx'
+import { readZip } from '~/utils/zip'
 
-// CSV import in three steps: pick a file, match its columns, check the preview, then import.
+// CSV or Excel import in three steps: pick a file, match its columns, check the preview, then import.
 // Rows with problems are listed by row number and left out; rows you already have are skipped.
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -39,9 +41,12 @@ async function pick(e: Event) {
   if (!file) return
   error.value = ''
   try {
-    const text = await readTextFile(file, 10)
-    const parsed = parseCSV(text)
+    const excel = /\.xlsx$/i.test(file.name)
+    if (excel && file.size > 20 * 1024 * 1024) throw new Error('That file is over 20 MB, too big to be a budget export.')
+    const parsed = excel ? xlsxRows(await readZip(file)) : parseCSV(await readTextFile(file, 10))
     if (!parsed.length) throw new Error('That file has no rows under its header.')
+    // A file with record ids is an export (Budget's own Excel format): its categories come with it
+    if (parsed[0]!.source_uid) createMissing.value = true
     fileName.value = file.name
     rows.value = parsed
     headers.value = Object.keys(parsed[0]!)
@@ -95,7 +100,7 @@ function runImport() {
     return s.id
   }
   const records: Draft<BudgetTransaction>[] = ok.value.map(r => ({ ...r.record!, categoryId: resolve(r.record!.categoryId), subcategoryId: resolve(r.record!.subcategoryId) }))
-  const added = transactions.addMany(records)
+  const added = transactions.addMany(records, { keepIds: true })
   play('success')
   toast.success(`Imported ${added.length} ${added.length === 1 ? 'transaction' : 'transactions'}`, {
     description: [dupes.value.length && `${dupes.value.length} you already had were skipped`, bad.value.length && `${bad.value.length} with problems were left out`].filter(Boolean).join('. ') || undefined,
@@ -116,12 +121,12 @@ const name = (id: string) => (id.startsWith('new:') ? `${id.split(':').slice(2).
 </script>
 
 <template>
-  <Modal :open="open" title="Import transactions from CSV" wide @close="emit('close')">
+  <Modal :open="open" title="Import transactions" wide @close="emit('close')">
     <div class="import">
       <section v-if="!rows.length" class="pick">
-        <p>Pick a CSV file from a spreadsheet or another app. It needs a header row and, at least, a date, an amount and a category on each row. You’ll see a preview before anything is saved.</p>
-        <input ref="fileInput" type="file" accept=".csv,text/csv" class="file" aria-label="CSV file" @change="pick">
-        <button type="button" class="btn" @click="fileInput?.click()">Choose a CSV file</button>
+        <p>Pick a CSV or Excel (.xlsx) file from a spreadsheet or another app. It needs a header row and, at least, a date, an amount and a category on each row. You’ll see a preview before anything is saved.</p>
+        <input ref="fileInput" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="file" aria-label="CSV or Excel file" @change="pick">
+        <button type="button" class="btn" @click="fileInput?.click()">Choose a file</button>
         <p v-if="error" class="err" role="alert">{{ error }}</p>
         <p class="b-muted">Files are read in this browser and never uploaded. For a full backup of the budget app, use Import &amp; export in this app’s settings (the gear).</p>
       </section>
@@ -153,7 +158,7 @@ const name = (id: string) => (id.startsWith('new:') ? `${id.split(':').slice(2).
             <li v-if="bad.length" class="bad-li"><strong>{{ bad.length }}</strong> with problems, left out</li>
             <li v-if="creates.length"><strong>{{ creates.length }}</strong> new {{ creates.length === 1 ? 'category' : 'categories' }}: {{ creates.join(', ') }}</li>
           </ul>
-          <p class="b-muted">Duplicates are rows with the same date, type, amount, currency, category and note as one you already have, or as an earlier row in this file.</p>
+          <p class="b-muted">Duplicates are rows with the same date, type, amount, currency, category and note as one you already have, or as an earlier row in this file. When the file has a Record ID column, only the same ID counts.</p>
 
           <details v-if="bad.length" open class="problems">
             <summary>Rows with problems</summary>

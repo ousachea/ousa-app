@@ -25,7 +25,7 @@ const isoToday = () => localIsoDate()
 // New subscriptions start with the currency and billing cycle used last time (CHECKLIST.md #14)
 const lastCurrency = useRemembered<Renewal['currency']>('renewals-currency', 'USD', v => v === 'USD' || v === 'KHR')
 const lastCycle = useRemembered<Renewal['cycle']>('renewals-cycle', 'monthly', v => CYCLES.some(c => c.value === v))
-const blank = (): Omit<Renewal, 'id'> => ({ name: '', price: 0, currency: lastCurrency.value, cycle: lastCycle.value, nextDate: isoToday(), category: '', icon: '' })
+const blank = (): Omit<Renewal, 'id'> => ({ name: '', price: 0, currency: lastCurrency.value, cycle: lastCycle.value, every: 14, nextDate: isoToday(), category: '', icon: '' })
 
 // Icon (#54): type a service to look like it, "Letter only", or paste an image link; empty = automatic
 const ICON_OPTIONS = [{ value: 'Letter only' }, ...SERVICES.map(s => ({ value: s.name, logo: s.brand ? brandLogoUrl(s.brand) : siteLogo(s.domain) }))]
@@ -71,7 +71,7 @@ const formOpen = ref(false)
 const draft = useDraft('renewals', form, {
   active: () => formOpen.value && !editingId.value,
   isEmpty: f => !f.name.trim() && !f.price,
-  summary: f => [f.name, f.price ? formatMoney(f.price, f.currency) : '', CYCLES.find(c => c.value === f.cycle)?.label]
+  summary: f => [f.name, f.price ? formatMoney(f.price, f.currency) : '', cycleText(f.cycle, f.every)]
 })
 
 useAddAction(() => openAdd())
@@ -90,7 +90,7 @@ function openAddAs(name: string) {
 
 // Conversions go through the shared helpers in utils/exchange.ts (#57)
 const usdOf = (r: Pick<Renewal, 'price' | 'currency'>) => toUsd(r.price, r.currency, rate.value)
-const perMonth = (r: Renewal) => CYCLES.find(c => c.value === r.cycle)!.perMonth
+const perMonth = (r: Renewal) => perMonthOf(r.cycle, r.every)
 
 // Countdown's clock for the countdowns (#55): every second while something is under an hour away, else every 30 s
 const nowMs = useNow(() => upcoming.value.some(r => r.countdown.live))
@@ -114,7 +114,7 @@ const monthlyCost = (r: Renewal) => (usdOf(r) ?? r.price / 4000) * perMonth(r)
 
 const upcoming = computed(() => items.value
   .map((r) => {
-    const next = nextRenewal(r.nextDate, r.cycle, now.value)
+    const next = nextRenewal(r.nextDate, r.cycle, now.value, r.every)
     const days = daysUntil(next, now.value)
     return { ...r, next, days, status: statusOf(days), countdown: countdown(renewalMoment(next), now.value) }
   })
@@ -175,7 +175,7 @@ const featuredOptions = computed(() => [
 const featuredCycle = computed(() => {
   const r = featured.value
   if (!r || r.status === 'expired') return undefined
-  const start = cycleStart(r.nextDate, r.cycle, r.next)
+  const start = cycleStart(r.nextDate, r.cycle, r.next, r.every)
   if (!start) return undefined
   const from = renewalMoment(start).getTime()
   const to = renewalMoment(r.next).getTime()
@@ -186,10 +186,10 @@ const dueSoon = computed(() => upcoming.value.filter(r => r.status === 'due' || 
 const expired = computed(() => upcoming.value.filter(r => r.status === 'expired'))
 
 // "≈ $0.50 a day" under each subscription, unless it's already billed that often
-const SAME_PERIOD: Partial<Record<Cycle, Period>> = { weekly: 'week', monthly: 'month', quarterly: 'quarter', halfyearly: 'half', yearly: 'year' }
+const SAME_PERIOD: Partial<Record<Cycle, Period>> = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', halfyearly: 'half', yearly: 'year' }
 const rowEquivalent = (r: Renewal) => {
   if (r.cycle === 'once' || SAME_PERIOD[r.cycle] === period.value) return ''
-  return `≈ ${formatMoney(equivalent(r.price, r.cycle, period.value), r.currency)} a ${periodLabel.value}`
+  return `≈ ${formatMoney(equivalent(r.price, r.cycle, period.value, r.every), r.currency)} a ${periodLabel.value}`
 }
 
 // The day's heads-up for renewals, dates and holidays due today or tomorrow, shared with the Dates tab
@@ -209,13 +209,13 @@ function whenText(r: { days: number, cycle: Cycle, countdown: Countdown }) {
 }
 
 const formatDate = (d: string) => new Date(`${d}T00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-const cycleLabel = (c: Cycle) => CYCLES.find(x => x.value === c)!.label.toLowerCase()
+const cycleLabel = (r: Pick<Renewal, 'cycle' | 'every'>) => cycleText(r.cycle, r.every).toLowerCase()
 
 const canSave = computed(() => form.name.trim() && form.price > 0 && form.nextDate)
 
 function save() {
   if (!canSave.value) return
-  const record = { ...form, name: form.name.trim() }
+  const record = { ...form, name: form.name.trim(), every: Math.max(1, Math.round(form.every ?? 14)) }
   // The form shows the next renewal, rolled forward. Left as it was, keep the date first entered: it holds
   // the billing day, which a short month or a non-leap year clamps (31 Jan → 28 Feb would bill on the 28th
   // from then on, and a 29 Feb yearly plan on the 28th)
@@ -224,7 +224,8 @@ function save() {
     const before = update(editingId.value, record)
     toastSaved(before && (() => replace(before)))
   } else {
-    const added = add(record)
+    // Budget counts unpaid due dates as overdue only from the day it was added
+    const added = add({ ...record, billsFrom: isoToday() })
     draft.clear()
     lastCurrency.value = record.currency
     lastCycle.value = record.cycle
@@ -240,7 +241,7 @@ const renewalMenu = (r: Renewal): MenuEntry[] => [
   { label: 'Edit', icon: 'edit', run: () => edit(r) },
   { label: r.favorite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => toggleFavourite(items.value.find(x => x.id === r.id)!, r.name, update, replace) },
   { label: 'Duplicate', icon: 'duplicate', run: () => duplicate(r) },
-  { label: 'Copy details', icon: 'copy', run: () => copyText(`${r.name}: ${formatMoney(r.price, r.currency)} ${cycleLabel(r.cycle)}, next ${formatDate(nextRenewal(r.nextDate, r.cycle))}`) },
+  { label: 'Copy details', icon: 'copy', run: () => copyText(`${r.name}: ${formatMoney(r.price, r.currency)} ${cycleLabel(r)}, next ${formatDate(nextRenewal(r.nextDate, r.cycle, undefined, r.every))}`) },
   '-',
   { label: 'Delete', icon: 'delete', danger: true, run: () => del(r) }
 ]
@@ -264,9 +265,9 @@ async function copyText(text: string) {
 let shownEdit: { next: string, anchor: string, cycle: Cycle } | undefined
 function edit(r: Renewal) {
   editingId.value = r.id
-  const next = nextRenewal(r.nextDate, r.cycle)
+  const next = nextRenewal(r.nextDate, r.cycle, undefined, r.every)
   shownEdit = { next, anchor: r.nextDate, cycle: r.cycle }
-  Object.assign(form, { name: r.name, price: r.price, currency: r.currency, cycle: r.cycle, nextDate: next, category: r.category ?? '', icon: r.icon ?? '' })
+  Object.assign(form, { name: r.name, price: r.price, currency: r.currency, cycle: r.cycle, every: r.every ?? 14, nextDate: next, category: r.category ?? '', icon: r.icon ?? '' })
   iconText.value = textFromIcon(r.icon)
   libraryOpen.value = !!r.icon?.startsWith(ICON_LIBRARY_PREFIX)
   formOpen.value = true
@@ -288,8 +289,8 @@ const RENEWAL_COLUMNS: CsvColumn<Renewal>[] = [
   { header: 'Name', get: r => r.name },
   { header: 'Price', get: r => r.price },
   { header: 'Currency', get: r => r.currency },
-  { header: 'Billed', get: r => CYCLES.find(c => c.value === r.cycle)?.label ?? r.cycle },
-  { header: 'Next renewal', get: r => nextRenewal(r.nextDate, r.cycle) },
+  { header: 'Billed', get: r => cycleText(r.cycle, r.every) },
+  { header: 'Next renewal', get: r => nextRenewal(r.nextDate, r.cycle, undefined, r.every) },
   { header: 'Category', get: r => r.category ?? '' }
 ]
 const cycleFrom = (s: string): Cycle => {
@@ -400,6 +401,10 @@ function del(r: Renewal) {
           <label class="field">
             <span class="field-head">Billed</span>
             <AppSelect v-model="form.cycle" aria-label="Billed" :options="CYCLES" />
+          </label>
+          <label v-if="form.cycle === 'custom'" class="field">
+            <span class="field-head">Every how many days</span>
+            <input v-model.number="form.every" class="input" type="number" inputmode="numeric" min="1" max="365" step="1" required aria-label="Days between charges">
           </label>
           <label class="field">
             <span class="field-head">Next renewal</span>
@@ -552,7 +557,7 @@ function del(r: Renewal) {
                     <span class="badge" :class="STATUS[r.status].badge"><span aria-hidden="true">{{ STATUS[r.status].symbol }}</span> {{ r.status === 'due' && r.days === 1 ? 'Due tomorrow' : r.status === 'due' ? 'Due today' : STATUS[r.status].label }}</span>
                   </span>
                   <span class="meta">
-                    {{ formatBoth(r.price, r.currency, rate) }} {{ r.cycle === 'once' ? '' : cycleLabel(r.cycle) }} · {{ r.status === 'expired' ? 'ended' : r.cycle === 'once' ? 'ends' : 'next' }} {{ formatDate(r.next) }}<template v-if="r.category"> · {{ r.category }}</template>
+                    {{ formatBoth(r.price, r.currency, rate) }} {{ r.cycle === 'once' ? '' : cycleLabel(r) }} · {{ r.status === 'expired' ? 'ended' : r.cycle === 'once' ? 'ends' : 'next' }} {{ formatDate(r.next) }}<template v-if="r.category"> · {{ r.category }}</template>
                   </span>
                   <span class="meta fine">
                     <template v-if="r.status !== 'expired' && r.days > 0">in {{ r.countdown.text }}</template>
@@ -566,7 +571,8 @@ function del(r: Renewal) {
                     :title="`${r.name} ${r.cycle === 'once' ? 'ends' : 'renews'}`"
                     :date="r.next"
                     :repeat="r.cycle"
-                    :details="`${formatMoney(r.price, r.currency)} ${cycleLabel(r.cycle)}. From Renewals in Ousa’s Apps.`"
+                    :every="r.every"
+                    :details="`${formatMoney(r.price, r.currency)} ${cycleLabel(r)}. From Renewals in Ousa’s Apps.`"
                     label="Calendar"
                   />
                   <span class="menu-dup"><button type="button" class="link" @click="edit(r)">Edit</button>

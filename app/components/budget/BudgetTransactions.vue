@@ -4,10 +4,12 @@ import type { BudgetTransaction } from '~/utils/budget/types'
 import { total } from '~/utils/budget/calc'
 import { addMonths, formatDay, formatMonth, formatRange, monthOf, monthRange, today, weekRange } from '~/utils/budget/dates'
 import { transactionColumns } from '~/utils/budget/csv'
+import { budgetXlsx } from '~/utils/budget/xlsx'
+import { makeZipDeflated } from '~/utils/zip'
 
 // Every transaction, with filters that combine and live in the URL (?tab=transactions&cat=…&from=…)
 const store = useBudget()
-const { transactions, settings, conv, money, categoryById, topCategories, subsOf } = store
+const { transactions, categories, settings, conv, money, categoryById, topCategories, subsOf } = store
 const route = useRoute()
 const router = useRouter()
 const { play } = useSound()
@@ -142,6 +144,22 @@ function exportCsv(which: 'all' | 'expense' | 'income') {
   logActivity('exported', '/budget', `${rows.length} transactions as CSV`)
   play('copy')
 }
+// Excel, in the portable layout (utils/budget/xlsx.ts): what's filtered, with every category
+async function exportXlsx() {
+  const rows = filtered.value
+  if (!rows.length) return
+  const blob = new Blob([await makeZipDeflated(budgetXlsx({
+    transactions: rows, categories: categories.items.value, methods: settings.value.methods, primaryCurrency: settings.value.primaryCurrency,
+    toPrimary: t => conv.value(t.amount, t.currency), filtered: !!active.value
+  }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = dated('budget', 'xlsx')
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  logActivity('exported', '/budget', `${rows.length} transactions as Excel`)
+  play('copy')
+}
 const importOpen = ref(false)
 
 const describe = computed(() => {
@@ -159,8 +177,9 @@ const describe = computed(() => {
     <div class="b-head">
       <h2>Transactions</h2>
       <div class="b-row">
-        <button type="button" class="btn btn-quiet btn-sm" @click="importOpen = true">Import CSV</button>
-        <button type="button" class="btn btn-quiet btn-sm" :disabled="!filtered.length" @click="exportCsv('all')">Export {{ active ? 'filtered' : 'all' }}</button>
+        <button type="button" class="btn btn-quiet btn-sm" @click="importOpen = true">Import</button>
+        <button type="button" class="btn btn-quiet btn-sm" :disabled="!filtered.length" @click="exportXlsx">Export {{ active ? 'filtered' : 'all' }} (Excel)</button>
+        <button type="button" class="btn btn-quiet btn-sm" :disabled="!filtered.length" @click="exportCsv('all')">CSV</button>
         <BulkToggle v-if="filtered.length" :select="sel" />
       </div>
     </div>

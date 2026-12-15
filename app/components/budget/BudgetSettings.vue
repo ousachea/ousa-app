@@ -137,7 +137,7 @@ const rateLabel = computed(() => {
         Signed in, your budget syncs to your account and stays the same on your phone and computer. Changes made offline wait on this device and go out when you’re back online.
       </p>
       <div class="b-row">
-        <button type="button" class="btn btn-quiet btn-sm" @click="go('transactions')">Export or import transactions (CSV)</button>
+        <button type="button" class="btn btn-quiet btn-sm" @click="go('transactions')">Export or import transactions (Excel or CSV)</button>
         <button type="button" class="btn btn-quiet btn-sm" @click="settingsOpen = true">Back up or restore everything (JSON)</button>
       </div>
     </section>

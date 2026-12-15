@@ -27,7 +27,7 @@ export function transactionColumns(cats: Map<string, BudgetCategory>, methods: P
 
 // ---------- Import ----------
 
-export type ImportField = 'date' | 'amount' | 'type' | 'currency' | 'category' | 'subcategory' | 'method' | 'merchant' | 'note' | 'tags'
+export type ImportField = 'date' | 'amount' | 'type' | 'currency' | 'category' | 'subcategory' | 'method' | 'merchant' | 'note' | 'tags' | 'id'
 
 export const IMPORT_FIELDS: { value: ImportField, label: string, required?: boolean, guesses: string[] }[] = [
   { value: 'date', label: 'Date', required: true, guesses: ['date', 'day', 'transaction date', 'posted'] },
@@ -39,7 +39,9 @@ export const IMPORT_FIELDS: { value: ImportField, label: string, required?: bool
   { value: 'method', label: 'Payment method', guesses: ['payment method', 'method', 'paid with', 'account'] },
   { value: 'merchant', label: 'Merchant', guesses: ['merchant', 'payee', 'shop', 'place', 'location'] },
   { value: 'note', label: 'Note', guesses: ['note', 'notes', 'description', 'memo', 'details'] },
-  { value: 'tags', label: 'Tags', guesses: ['tags', 'tag', 'labels'] }
+  { value: 'tags', label: 'Tags', guesses: ['tags', 'tag', 'labels'] },
+  // Budget's Excel files carry one; it keeps each row's id, so importing the same file twice adds nothing
+  { value: 'id', label: 'Record ID', guesses: ['source_uid', 'record id', 'transaction id'] }
 ]
 
 /** The header that most likely holds each field */
@@ -58,9 +60,11 @@ export function guessMapping(headers: string[]): Partial<Record<ImportField, str
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
-/** yyyy-mm-dd from 2026-10-12, 12/10/2026 (day first or month first), or "12 Oct 2026" */
+/** yyyy-mm-dd from 2026-10-12, 12/10/2026 (day first or month first), "12 Oct 2026", or an Excel day number (46000) */
 export function parseDate(s: string, dayFirst: boolean) {
   const t = s.trim()
+  // Excel counts days from 30 Dec 1899; five digits covers 1927 to 2173
+  if (/^\d{5}(\.\d+)?$/.test(t)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 86_400_000).toISOString().slice(0, 10)
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t)
   if (m) return valid(+m[1]!, +m[2]!, +m[3]!)
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(t)
@@ -79,7 +83,7 @@ function valid(y: number, mo: number, d: number) {
 export interface ImportRow {
   /** 1-based, counting the header as row 1, the way a spreadsheet shows it */
   line: number
-  record?: Omit<BudgetTransaction, 'id' | 'createdAt' | 'updatedAt'>
+  record?: Omit<BudgetTransaction, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
   errors: string[]
   duplicate: boolean
   /** Category or subcategory names that will be created on import */
@@ -105,6 +109,7 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/[’']/g, '').replac
 export function checkImport(rows: Record<string, string>[], o: ImportOptions): ImportRow[] {
   const get = (row: Record<string, string>, f: ImportField) => (o.mapping[f] ? (row[o.mapping[f]!.toLowerCase()] ?? '').trim() : '')
   const seen = new Set(o.existing.map(transactionKey))
+  const ids = new Set(o.existing.map(t => t.id))
   return rows.map((row, i) => {
     const errors: string[] = []
     const creates: string[] = []
@@ -149,15 +154,23 @@ export function checkImport(rows: Record<string, string>[], o: ImportOptions): I
     const methodText = norm(get(row, 'method'))
     const method = o.methods.find(m => norm(m.name) === methodText || m.id === methodText)?.id ?? (methodText ? 'other' : kind === 'income' ? 'bank' : 'cash')
 
+    // Used as the record's id, so only ids Firestore accepts: no slash, not . or .., not __name__
+    const rawId = get(row, 'id')
+    const id = /^(?!__.*__$)(?!\.\.?$)[^/]{1,200}$/.test(rawId) ? rawId : ''
     const record = errors.length
       ? undefined
       : {
+          ...(id ? { id } : {}),
           kind, amount: Math.abs(num), currency, categoryId, subcategoryId, date,
           note: get(row, 'note'), method, merchant: get(row, 'merchant'),
           tags: get(row, 'tags').split(/[;,]/).map(t => t.trim().replace(/^#/, '')).filter(Boolean)
         }
     let duplicate = false
-    if (record) {
+    // A row with its own id is a duplicate only by that id: two $1.50 drinks on one day are two rows
+    if (record?.id) {
+      duplicate = ids.has(record.id)
+      ids.add(record.id)
+    } else if (record) {
       const key = transactionKey(record)
       duplicate = seen.has(key)
       seen.add(key)

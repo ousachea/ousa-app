@@ -135,7 +135,7 @@ const when = (d: string) => {
 
     <div v-if="!recurring.items.value.length" class="panel">
       <EmptyState title="No bills yet" icon="renewals" action="+ Bill" @action="openForm()">
-        Add rent, electricity, internet, your phone plan or a gym membership, and see what’s due and what’s overdue. (Subscriptions you only want to watch can also live in the Renewals app.)
+        Add rent, electricity, internet, your phone plan or a gym membership, and see what’s due and what’s overdue. Bills and the Renewals app are one list: add one in either and it shows in both.
       </EmptyState>
     </div>
 

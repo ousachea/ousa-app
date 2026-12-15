@@ -5,6 +5,7 @@ import type {
 import { converter, type Rate } from '~/utils/budget/calc'
 import { addDays, monthOf, today } from '~/utils/budget/dates'
 import { DEFAULTS_VERSION, SETTINGS_ID, defaultCategories, defaultSettings, missingDefaults, subIconUpdates } from '~/utils/budget/defaults'
+import type { Renewal } from '~/utils/calendar'
 
 // The budget planner's data: one synced collection per kind of record, all named budget-*, kept on this
 // device and in step with Firestore through the shared sync engine (useCollection / utils/sync.ts).
@@ -20,9 +21,9 @@ function stamped<T extends Stamped>(name: string, seed?: () => T[], options: { d
       const now = stamp()
       return c.add({ ...item, createdAt: now, updatedAt: now } as unknown as Omit<T, 'id'>)
     },
-    addMany: (list: Draft<T>[]) => {
+    addMany: (list: Draft<T>[], opts?: { keepIds?: boolean }) => {
       const now = stamp()
-      return c.addMany(list.map(item => ({ ...item, createdAt: now, updatedAt: now }) as unknown as Omit<T, 'id'>))
+      return c.addMany(list.map(item => ({ ...item, createdAt: now, updatedAt: now }) as unknown as Omit<T, 'id'>), opts)
     },
     update: (id: string, patch: Partial<Draft<T>>, opts?: { quiet?: boolean }) => c.update(id, { ...patch, updatedAt: stamp() } as Partial<T>, opts)
   }
@@ -71,12 +72,37 @@ const demoLimits = (): Omit<BudgetLimit, 'id'>[] => [
   { scope: 'subcategory', targetId: 'exp.food-drinks.coffee', period: 'week', amount: 8, currency: 'USD', createdAt: demoNow, updatedAt: demoNow },
   { scope: 'category', targetId: 'exp.fun', period: 'month', amount: 40, currency: 'USD', createdAt: demoNow, updatedAt: demoNow }
 ]
-const demoRecurring = (): (Omit<BudgetRecurring, 'id'> & { id: string })[] => [
-  { id: 'demo-internet', name: 'Home internet', amount: 25, currency: 'USD', categoryId: 'exp.housing', subcategoryId: 'exp.housing.home-internet', method: 'qr', cycle: 'monthly', every: 1, startDate: thisMonth(5) || ago(25), active: true, skipped: [], note: '', createdAt: demoNow, updatedAt: demoNow },
-  { id: 'demo-gym', name: 'Gym', amount: 32, currency: 'USD', categoryId: 'exp.fitness', subcategoryId: 'exp.fitness.gym-membership', method: 'card', cycle: 'monthly', every: 1, startDate: thisMonth(2) || ago(28), active: true, skipped: [], note: '', createdAt: demoNow, updatedAt: demoNow },
-  { id: 'demo-netflix', name: 'Netflix', amount: 9.99, currency: 'USD', categoryId: 'exp.fun', subcategoryId: 'exp.fun.streaming-services', method: 'card', cycle: 'monthly', every: 1, startDate: addDays(today(), 3), active: true, skipped: [], note: '', createdAt: demoNow, updatedAt: demoNow },
-  { id: 'demo-water', name: 'Water bill', amount: 15_000, currency: 'KHR', categoryId: 'exp.housing', subcategoryId: 'exp.housing.water-bill', method: 'qr', cycle: 'monthly', every: 1, startDate: ago(4), active: true, skipped: [], note: '', createdAt: demoNow, updatedAt: demoNow }
-]
+
+// ---------- Bills: the Renewals list ----------
+// Budget's recurring bills and the Renewals app are one list, the `renewals` collection. A renewal carries
+// what Budget adds (category, payment method, paused, skipped dates); here it's seen as a BudgetRecurring.
+
+// A Budget category for a renewal that hasn't been given one, from its Renewals category
+const SUB_FOR: Record<string, string> = {
+  'Entertainment': 'exp.fun.streaming-services', 'Music': 'exp.fun.music-services', 'Gaming': 'exp.fun.gaming',
+  'Phone & internet': 'exp.tech.mobile-plan', 'Health & fitness': 'exp.fitness.gym-membership',
+  'Software': 'exp.tech.software-apps', 'AI': 'exp.tech.software-apps'
+}
+
+function billOf(r: Renewal, cats: Map<string, BudgetCategory>): BudgetRecurring {
+  let categoryId = r.categoryId ?? ''
+  let subcategoryId = r.subcategoryId ?? ''
+  if (!categoryId) {
+    const sub = cats.get(SUB_FOR[r.category || findService(r.name)?.category || ''] ?? '') ?? cats.get('exp.tech.subscriptions')
+    categoryId = sub?.parentId ?? ''
+    subcategoryId = sub?.id ?? ''
+  }
+  return {
+    ...r, amount: r.price, startDate: r.nextDate, every: r.every ?? 1, categoryId, subcategoryId, method: r.method ?? '',
+    active: r.active ?? true, skipped: r.skipped ?? [], note: r.note ?? '', createdAt: '', updatedAt: ''
+  }
+}
+
+function renewalPatch(b: Partial<BudgetRecurring>): Partial<Renewal> {
+  const { amount, startDate, createdAt: _c, updatedAt: _u, ...rest } = b
+  return { ...rest, ...(amount !== undefined ? { price: amount } : {}), ...(startDate !== undefined ? { nextDate: startDate } : {}) }
+}
+const renewalOf = (b: BudgetRecurring) => renewalPatch(b) as Renewal
 const demoGoals = (): (Omit<BudgetGoal, 'id'> & { id: string })[] => [
   { id: 'demo-emergency', name: 'Emergency fund', target: 1500, currency: 'USD', targetDate: addDays(today(), 300), note: 'Three months of rent and food', createdAt: demoNow, updatedAt: demoNow },
   { id: 'demo-trip', name: 'Trip to Kampot', target: 200, currency: 'USD', targetDate: addDays(today(), 60), note: '', createdAt: demoNow, updatedAt: demoNow }
@@ -101,7 +127,26 @@ function createStore() {
     label: c => c.name
   })
   const limits = stamped<BudgetLimit>('budget-limits', undefined, { demo: demoLimits, label: () => 'Budget' })
-  const recurring = stamped<BudgetRecurring>('budget-recurring', undefined, { demo: demoRecurring, label: r => r.name })
+  // Budget's own bill list before it joined Renewals: read once, to copy what's in it (see below)
+  const oldRecurring = stamped<BudgetRecurring>('budget-recurring', undefined, { label: r => r.name })
+  const renewals = useRenewals()
+  // Lookups need categories; the bills need the lookups
+  const categoryById = computed(() => new Map(categories.items.value.map(c => [c.id, c])))
+  const recurring = {
+    items: computed(() => renewals.items.value.map(r => billOf(r, categoryById.value))),
+    ready: renewals.ready,
+    add: (b: Draft<BudgetRecurring>) => billOf(renewals.add({ ...renewalPatch(b), billsFrom: b.startDate } as Omit<Renewal, 'id'>), categoryById.value),
+    update: (id: string, patch: Partial<Draft<BudgetRecurring>>, opts?: { quiet?: boolean }) => {
+      const before = renewals.update(id, renewalPatch(patch), opts)
+      return before && billOf(before, categoryById.value)
+    },
+    replace: (b: BudgetRecurring) => renewals.replace(renewalOf(b)),
+    remove: (id: string, opts?: { undoAdd?: boolean }) => {
+      const removed = renewals.remove(id, opts)
+      return removed && billOf(removed, categoryById.value)
+    },
+    restore: (b: BudgetRecurring) => renewals.restore(renewalOf(b))
+  }
   const goals = stamped<BudgetGoal>('budget-goals', undefined, { demo: demoGoals, label: g => g.name })
   const contributions = stamped<BudgetContribution>('budget-contributions', undefined, {
     demo: demoContributions,
@@ -112,7 +157,7 @@ function createStore() {
     label: () => 'Budget settings'
   })
 
-  const ready = computed(() => [transactions, categories, limits, recurring, goals, contributions, settingsList].every(c => c.ready.value))
+  const ready = computed(() => [transactions, categories, limits, oldRecurring, goals, contributions, settingsList, renewals].every(c => c.ready.value))
 
   // One settings record; if two devices ever made one each, the fixed id (or else the oldest) wins
   const settingsRecord = computed(() => {
@@ -149,6 +194,17 @@ function createStore() {
     updateSettings({ defaultsVersion: DEFAULTS_VERSION })
   }, { immediate: true })
 
+  // Once per account: Budget's old bills go into Renewals (same ids, so payments still match them), and
+  // renewals already there count overdue dates only from today, not from the date first entered
+  watch(ready, (ok) => {
+    if (!ok || demo.value || settingsRecord.value?.billsMoved) return
+    const have = new Set(renewals.items.value.map(r => r.id))
+    const moved = oldRecurring.items.value.filter(b => !have.has(b.id)).map(b => ({ ...renewalOf(b), id: b.id, billsFrom: b.billsFrom ?? b.startDate }))
+    if (moved.length) void writeToCollection('renewals', moved)
+    for (const r of renewals.items.value) if (!r.billsFrom) renewals.update(r.id, { billsFrom: today() }, { quiet: true })
+    updateSettings({ billsMoved: true })
+  }, { immediate: true })
+
   // Exchange rate for totals: today's market rate, or the user's own fixed rate and its date
   const market = useMarketRateInfo()
   const rate = computed<Rate>(() => {
@@ -161,7 +217,6 @@ function createStore() {
   const money = (v: number | undefined, opts: { signed?: boolean } = {}) => (v === undefined ? '…' : formatMoney(v, settings.value.primaryCurrency, opts))
 
   // Lookups
-  const categoryById = computed(() => new Map(categories.items.value.map(c => [c.id, c])))
   const topCategories = computed(() => categories.items.value.filter(c => !c.parentId).sort((a, b) => a.order - b.order))
   const subsOf = (id: string) => categories.items.value.filter(c => c.parentId === id).sort((a, b) => a.order - b.order)
   const methodName = (id: string) => settings.value.methods.find(m => m.id === id)?.name ?? (id ? 'Other' : '')

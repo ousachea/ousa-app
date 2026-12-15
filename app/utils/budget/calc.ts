@@ -1,7 +1,8 @@
 // Every number the budget planner shows comes from these functions, so the dashboard, budgets and
 // reports always agree. Amounts keep their own currency; `Convert` turns one into the currency the
 // totals are shown in, or returns undefined while no exchange rate is known (shown as "…").
-import type { BudgetCategory, BudgetLimit, BudgetPeriod, BudgetRecurring, BudgetTransaction, Currency, Cycle } from './types'
+import type { BudgetCategory, BudgetLimit, BudgetPeriod, BudgetRecurring, BudgetTransaction, Currency } from './types'
+import { CYCLES, perMonthOf } from '../renewals'
 import { addDays, addMonths, daysBetween, daysInMonth, dayRange, eachDay, inRange, iso, monthOf, monthRange, parse, weekRange, type DateRange } from './dates'
 
 export type Convert = (amount: number, currency: Currency) => number | undefined
@@ -167,24 +168,19 @@ export function budgetStatus(
 
 // ---------- Recurring bills ----------
 
-export const CYCLES: { value: Cycle, label: string, perMonth: number }[] = [
-  { value: 'daily', label: 'Every day', perMonth: 365 / 12 },
-  { value: 'weekly', label: 'Every week', perMonth: 52 / 12 },
-  { value: 'monthly', label: 'Every month', perMonth: 1 },
-  { value: 'quarterly', label: 'Every 3 months', perMonth: 1 / 3 },
-  { value: 'yearly', label: 'Every year', perMonth: 1 / 12 },
-  { value: 'custom', label: 'Every few days', perMonth: 0 }
-]
+// Bills are the Renewals list (see useBudget), so they bill in the same cycles
+export { CYCLES }
 
-export const perMonth = (r: Pick<BudgetRecurring, 'cycle' | 'every'>) =>
-  r.cycle === 'custom' ? 30.4375 / Math.max(1, r.every) : CYCLES.find(c => c.value === r.cycle)!.perMonth
+export const perMonth = (r: Pick<BudgetRecurring, 'cycle' | 'every'>) => perMonthOf(r.cycle, r.every)
 
 /** The n-th due date after the first. Months clamp to the month's last day (31 Jan → 28 Feb), like real billing. */
 export function nthDue(r: Pick<BudgetRecurring, 'cycle' | 'every' | 'startDate'>, n: number) {
   if (r.cycle === 'daily') return addDays(r.startDate, n)
   if (r.cycle === 'weekly') return addDays(r.startDate, 7 * n)
   if (r.cycle === 'custom') return addDays(r.startDate, Math.max(1, r.every) * n)
-  const months = r.cycle === 'monthly' ? 1 : r.cycle === 'quarterly' ? 3 : 12
+  // Once: only the first date; '9999' ends any search for more
+  if (r.cycle === 'once') return n ? '9999-12-31' : r.startDate
+  const months = r.cycle === 'monthly' ? 1 : r.cycle === 'quarterly' ? 3 : r.cycle === 'halfyearly' ? 6 : 12
   const start = parse(r.startDate)
   const target = new Date(start.getFullYear(), start.getMonth() + months * n, 1)
   const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
@@ -223,7 +219,7 @@ export function billStatus(r: BudgetRecurring, txs: BudgetTransaction[], day: st
   const paid = new Map<string, BudgetTransaction>()
   for (const t of txs) if (t.recurringId === r.id && t.occurrence) paid.set(t.occurrence, t)
   const settled = (d: string) => paid.has(d) || r.skipped.includes(d)
-  const from = r.startDate > addDays(day, -366) ? r.startDate : addDays(day, -366)
+  const from = [r.startDate, r.billsFrom ?? '', addDays(day, -366)].sort().at(-1)!
   const overdue = dueDates(r, { from, to: addDays(day, -1) }).filter(d => !settled(d)).slice(-12)
   const next = dueDates(r, { from: day, to: addDays(day, 3660) }, 60).find(d => !settled(d))
   let state: BillState = 'upcoming'

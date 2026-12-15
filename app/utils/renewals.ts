@@ -1,14 +1,30 @@
-export type Cycle = 'weekly' | 'monthly' | 'quarterly' | 'halfyearly' | 'yearly' | 'once'
+// Shared with Budget's recurring bills (one list, see useBudget): 'custom' repeats every `every` days
+export type Cycle = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'halfyearly' | 'yearly' | 'custom' | 'once'
 
 export const CYCLES: { value: Cycle, label: string, perMonth: number }[] = [
+  { value: 'daily', label: 'Every day', perMonth: 365.25 / 12 },
   { value: 'weekly', label: 'Every week', perMonth: 52 / 12 },
   { value: 'monthly', label: 'Every month', perMonth: 1 },
   { value: 'quarterly', label: 'Every 3 months', perMonth: 1 / 3 },
   { value: 'halfyearly', label: 'Every 6 months', perMonth: 1 / 6 },
   { value: 'yearly', label: 'Every year', perMonth: 1 / 12 },
+  // perMonth depends on the number of days: see perMonthOf
+  { value: 'custom', label: 'Every few days', perMonth: 0 },
   // Something that ends rather than renews (a domain you won't keep, a free trial): it can expire
   { value: 'once', label: 'Doesn’t repeat', perMonth: 0 }
 ]
+
+/** How many times a month it's billed, on average */
+export const perMonthOf = (cycle: Cycle, every = 1) =>
+  cycle === 'custom' ? 30.4375 / Math.max(1, every) : CYCLES.find(c => c.value === cycle)?.perMonth ?? 0
+
+/** "Every month", or "Every 10 days" for a custom cycle */
+export const cycleText = (cycle: Cycle, every = 1) =>
+  cycle === 'custom' ? `Every ${Math.max(1, every)} ${every === 1 ? 'day' : 'days'}` : CYCLES.find(c => c.value === cycle)?.label ?? cycle
+
+const DAY_STEPS: Partial<Record<Cycle, number>> = { daily: 1, weekly: 7 }
+const MONTH_STEPS: Partial<Record<Cycle, number>> = { monthly: 1, quarterly: 3, halfyearly: 6, yearly: 12 }
+const daysStep = (cycle: Cycle, every: number) => (cycle === 'custom' ? Math.max(1, every) : DAY_STEPS[cycle])
 
 const parse = (d: string) => {
   const [y, m, day] = d.split('-').map(Number)
@@ -17,9 +33,10 @@ const parse = (d: string) => {
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 // Add one billing cycle. Month maths clamps to the month's last day (Jan 31 -> Feb 28), like real billing.
-function step(date: Date, cycle: Cycle, anchorDay: number) {
-  if (cycle === 'weekly') return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 7)
-  const months = cycle === 'monthly' ? 1 : cycle === 'quarterly' ? 3 : cycle === 'halfyearly' ? 6 : 12
+function step(date: Date, cycle: Cycle, anchorDay: number, every = 1) {
+  const days = daysStep(cycle, every)
+  if (days) return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
+  const months = MONTH_STEPS[cycle] ?? 12
   const target = new Date(date.getFullYear(), date.getMonth() + months, 1)
   const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
   target.setDate(Math.min(anchorDay, lastDay))
@@ -27,19 +44,19 @@ function step(date: Date, cycle: Cycle, anchorDay: number) {
 }
 
 // The next renewal on or after today, rolling a past date forward by whole cycles
-export function nextRenewal(nextDate: string, cycle: Cycle, today = new Date()) {
+export function nextRenewal(nextDate: string, cycle: Cycle, today = new Date(), every = 1) {
   // One-off dates don't roll forward; once they've passed, they've expired
   if (cycle === 'once') return nextDate
   const start = parse(nextDate)
   const now = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   let d = start
   let guard = 0
-  while (d < now && guard++ < 2000) d = step(d, cycle, start.getDate())
+  while (d < now && guard++ < 5000) d = step(d, cycle, start.getDate(), every)
   return iso(d)
 }
 
 /** The last date of a repeating series before `before` (yyyy-mm-dd), or undefined when it starts later */
-export function occurrenceBefore(anchor: string, cycle: Cycle, before: string) {
+export function occurrenceBefore(anchor: string, cycle: Cycle, before: string, every = 1) {
   if (cycle === 'once') return undefined
   const start = parse(anchor)
   const end = parse(before)
@@ -48,7 +65,7 @@ export function occurrenceBefore(anchor: string, cycle: Cycle, before: string) {
   let guard = 0
   while (d < end && guard++ < 5000) {
     prev = d
-    d = step(d, cycle, start.getDate())
+    d = step(d, cycle, start.getDate(), every)
   }
   return prev && iso(prev)
 }
@@ -57,14 +74,15 @@ export function occurrenceBefore(anchor: string, cycle: Cycle, before: string) {
  * When the billing period that ends at `next` began: the charge before it, worked back from the billing
  * day first entered (`anchor`). Undefined for something that doesn't repeat.
  */
-export function cycleStart(anchor: string, cycle: Cycle, next: string) {
+export function cycleStart(anchor: string, cycle: Cycle, next: string, every = 1) {
   if (cycle === 'once') return undefined
-  const before = occurrenceBefore(anchor, cycle, next)
+  const before = occurrenceBefore(anchor, cycle, next, every)
   if (before) return before
   // The first charge is still ahead: step one cycle back from it, clamping to the month's last day
   const d = parse(next)
-  if (cycle === 'weekly') return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7))
-  const months = cycle === 'monthly' ? 1 : cycle === 'quarterly' ? 3 : cycle === 'halfyearly' ? 6 : 12
+  const days = daysStep(cycle, every)
+  if (days) return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - days))
+  const months = MONTH_STEPS[cycle] ?? 12
   const target = new Date(d.getFullYear(), d.getMonth() - months, 1)
   const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
   target.setDate(Math.min(parse(anchor).getDate(), lastDay))
@@ -162,7 +180,6 @@ export const PERIODS = [
 export type Period = (typeof PERIODS)[number]['value']
 
 /** What a price billed every `cycle` works out to per `period`, spread evenly */
-export function equivalent(price: number, cycle: Cycle, period: Period) {
-  const perMonth = CYCLES.find(c => c.value === cycle)?.perMonth ?? 0
-  return price * perMonth * PERIODS.find(p => p.value === period)!.perMonth
+export function equivalent(price: number, cycle: Cycle, period: Period, every = 1) {
+  return price * perMonthOf(cycle, every) * PERIODS.find(p => p.value === period)!.perMonth
 }
