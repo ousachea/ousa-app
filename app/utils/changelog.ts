@@ -30,6 +30,11 @@ const OFFLINE = 'Keeps working offline, with the last saved data; changes sync w
 // Changes to the app as a whole (search, menu, settings…), newest first; shown in Settings → About
 export const APP_RELEASES: Release[] = [
   {
+    version: '2.12.0',
+    date: '2026-12-26',
+    changes: ['Ousa’s Apps for Mac and Windows: download the installer from the GitHub page. It runs on your own computer, and what you save stays there.']
+  },
+  {
     version: '2.10.1',
     date: '2026-11-23',
     changes: ['On touch screens, chips, the number pad’s quick amounts and small text links like Edit and Delete are a full 44px to tap.']

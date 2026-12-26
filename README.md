@@ -11,6 +11,21 @@ Built with [Nuxt](https://nuxt.com) (Vue 3, Nitro, Vite) and Firebase (Google si
 
 [![The launch video: the cube shuffling next to “18 apps. One cube.”](docs/launch.jpg)](docs/launch.mp4)
 
+## Download and install
+
+| Your computer | Download |
+|---|---|
+| Mac (Apple silicon or Intel) | [Ousas-Apps-mac.dmg](https://github.com/ousachea/ousa-app/releases/latest/download/Ousas-Apps-mac.dmg) |
+| Windows (64-bit) | [Ousas-Apps-win.exe](https://github.com/ousachea/ousa-app/releases/latest/download/Ousas-Apps-win.exe) |
+
+**Mac:** open the file and drag Ousas Apps into Applications. The app isn’t signed with a paid Apple certificate, so
+macOS blocks the first launch: open it once, then go to System Settings → Privacy & Security and click **Open Anyway**.
+
+**Windows:** run the file. If SmartScreen appears, click **More info**, then **Run anyway**.
+
+The desktop app runs on your own computer. What you save stays there: Google sign-in and sync are off, so use
+Settings to back up or move your data. To update, download the latest version and install it over the old one; your data stays.
+
 ## The apps
 
 **Tools**
@@ -180,6 +195,18 @@ public/           icons, share images, manifest
 - **Passwords** are encrypted in the browser (PBKDF2 → AES-256-GCM) and never leave it unencrypted.
 
 [`CHECKLIST.md`](CHECKLIST.md) records each improvement, where it lives in the code, and anything left to do.
+
+## Desktop app
+
+`desktop/` is a small Electron app that runs the production build on `127.0.0.1` and shows it in a window. To build the
+installer for the computer you’re on (it lands in `desktop/dist/`):
+
+```bash
+npm run build
+cd desktop && npm ci && npm run dist
+```
+
+Each new version in `APP_RELEASES` (`app/utils/changelog.ts`) gets Mac and Windows installers on its GitHub release.
 
 ## Deploying
 

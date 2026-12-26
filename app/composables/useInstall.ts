@@ -14,7 +14,8 @@ export function startInstallWatch() {
   if (started || import.meta.server) return
   started = true
   const nav = navigator as Navigator & { standalone?: boolean }
-  installed.value = matchMedia('(display-mode: standalone)').matches || nav.standalone === true
+  // The desktop app (desktop/) is Electron, which reports itself as an ordinary browser tab
+  installed.value = matchMedia('(display-mode: standalone)').matches || nav.standalone === true || navigator.userAgent.includes('Electron/')
   ios.value = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault()

@@ -1,5 +1,6 @@
 # A GitHub release for each new version of the app as a whole: push to main with a new release at the
 # top of APP_RELEASES (app/utils/changelog.ts) and this tags it v<version> and publishes its notes.
+# The Mac and Windows installers (desktop/) are then built and added to it.
 # Pushes that keep the same version change nothing.
 name: Release
 
@@ -15,6 +16,8 @@ concurrency: release
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +40,7 @@ jobs:
           "
 
       - name: Publish the release, unless this version already has one
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -55,3 +59,46 @@ jobs:
             git log --format='- %s (%h)' ${previous:+"$previous"..HEAD} -n 50
           } >> notes.md
           gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  installers:
+    needs: release
+    if: needs.release.outputs.tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            file: Ousas-Apps-mac.dmg
+          - os: windows-latest
+            file: Ousas-Apps-win.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Build the installer
+        working-directory: desktop
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          npm ci
+          npm run dist -- -c.extraMetadata.version="${TAG#v}"
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" "desktop/dist/${{ matrix.file }}" --clobber

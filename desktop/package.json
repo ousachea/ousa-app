@@ -1,0 +1,35 @@
+{
+  "name": "ousas-apps-desktop",
+  "productName": "Ousas Apps",
+  "version": "0.0.0",
+  "description": "Everyday tools and trackers for life in Cambodia",
+  "author": "Ousa Chea",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.ousachea.ousa-app",
+    "files": ["main.js"],
+    "extraResources": [
+      { "from": "../.output", "to": "app-server", "filter": ["**/*", "!**/*.map", "!**/.DS_Store"] }
+    ],
+    "icon": "../public/icons/icon-512.png",
+    "artifactName": "Ousas-Apps-${os}.${ext}",
+    "mac": {
+      "target": { "target": "dmg", "arch": "universal" },
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": { "NSCameraUsageDescription": "To scan QR and KHQR codes." }
+    },
+    "win": { "target": { "target": "nsis", "arch": "x64" } }
+  }
+}
